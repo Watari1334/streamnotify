@@ -49,7 +49,17 @@ public class TwitchAuthService {
         if (cachedToken != null && Instant.now().isBefore(tokenExpiresAt)) {
             return cachedToken;
         }
+        return refreshAppAccessToken();
+    }
 
+    /**
+     * キャッシュの状態に関わらず、Twitchへ新規にアクセストークンを取得しにいく。
+     * 主に、キャッシュ済みのトークンをTwitch API呼び出し時に401で拒否された場合の、
+     * 保険的なリトライ用に使う想定。
+     *
+     * @return 新規に取得したアクセストークン
+     */
+    public synchronized String refreshAppAccessToken() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("client_id", clientId);
         form.add("client_secret", clientSecret);
