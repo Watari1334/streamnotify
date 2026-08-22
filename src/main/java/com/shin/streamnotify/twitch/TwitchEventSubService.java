@@ -81,7 +81,12 @@ public class TwitchEventSubService {
         String appAccessToken = twitchAuthService.getAppAccessToken();
 
         restClient.delete()
-                .uri("https://api.twitch.tv/helix/eventsub/subscriptions?id=" + subscriptionId)
+                .uri(uriBuilder -> uriBuilder
+                        .scheme("https")
+                        .host("api.twitch.tv")
+                        .path("/helix/eventsub/subscriptions")
+                        .queryParam("id", subscriptionId)
+                        .build())
                 .header("Authorization", "Bearer " + appAccessToken)
                 .header("Client-Id", clientId)
                 .retrieve()
@@ -100,7 +105,12 @@ public class TwitchEventSubService {
         String appAccessToken = twitchAuthService.getAppAccessToken();
 
         SearchResponse response = restClient.get()
-                .uri("https://api.twitch.tv/helix/search/channels?query=" + query)
+                .uri(uriBuilder -> uriBuilder
+                        .scheme("https")
+                        .host("api.twitch.tv")
+                        .path("/helix/search/channels")
+                        .queryParam("query", query)
+                        .build())
                 .header("Authorization", "Bearer " + appAccessToken)
                 .header("Client-Id", clientId)
                 .retrieve()
