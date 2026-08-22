@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,9 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 public class TwitchEventSubService {
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient = RestClient.builder()
+            .requestFactory(new JdkClientHttpRequestFactory())
+            .build();
     private final TwitchAuthService twitchAuthService;
 
     @Value("${spring.security.oauth2.client.registration.twitch.client-id}")

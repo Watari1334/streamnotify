@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -22,7 +23,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class YouTubeEventSubService {
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient = RestClient.builder()
+            .requestFactory(new JdkClientHttpRequestFactory())
+            .build();
 
     @Value("${youtube.eventsub.secret}")
     private String eventSubSecret;
@@ -34,6 +37,7 @@ public class YouTubeEventSubService {
     private String apiKey;
 
     private static final String HUB_URL = "https://pubsubhubbub.appspot.com/subscribe";
+    private static final String VIDEOS_FEED_URL = "https://www.youtube.com/xml/feeds/videos.xml";
 
     /**
      * 指定したチャンネルのPubSubHubbub購読を登録する。
@@ -43,7 +47,7 @@ public class YouTubeEventSubService {
      * @param channelId 購読対象のYouTubeチャンネルID
      */
     public void subscribe(String channelId) {
-        String topicUrl = "https://www.youtube.com/xml/feeds/videos.xml?channel_id=" + channelId;
+        String topicUrl = buildTopicUrl(channelId);
 
         MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
         formData.add("hub.mode", "subscribe");
@@ -69,7 +73,7 @@ public class YouTubeEventSubService {
      * @param channelId 購読解除対象のYouTubeチャンネルID
      */
     public void unsubscribe(String channelId) {
-        String topicUrl = "https://www.youtube.com/xml/feeds/videos.xml?channel_id=" + channelId;
+        String topicUrl = buildTopicUrl(channelId);
 
         MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
         formData.add("hub.mode", "unsubscribe");
@@ -85,6 +89,21 @@ public class YouTubeEventSubService {
     }
 
     /**
+     * PubSubHubbubのtopic URL(YouTubeのチャンネルフィードURL)を、
+     * channel_id部分を安全にエンコードした上で組み立てる。
+     *
+     * @param channelId 対象のYouTubeチャンネルID
+     * @return エンコード済みのtopic URL
+     */
+    private String buildTopicUrl(String channelId) {
+        return org.springframework.web.util.UriComponentsBuilder
+                .fromUriString(VIDEOS_FEED_URL)
+                .queryParam("channel_id", channelId)
+                .build()
+                .toUriString();
+    }
+
+    /**
      * YouTubeのチャンネルをキーワードで検索する。
      * 結果はRedisに24時間キャッシュされる(youtubeChannelSearch)。
      * YouTube Data APIのクォータ(search.listは1回100ユニット、1日10,000ユニット上限)が
@@ -96,7 +115,15 @@ public class YouTubeEventSubService {
     @Cacheable(value = "youtubeChannelSearch", key = "#query")
     public List<ChannelSearchResult> searchChannels(String query) {
         SearchResponse response = restClient.get()
-                .uri("https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&q=" + query + "&key=" + apiKey)
+                .uri(uriBuilder -> uriBuilder
+                        .scheme("https")
+                        .host("www.googleapis.com")
+                        .path("/youtube/v3/search")
+                        .queryParam("part", "snippet")
+                        .queryParam("type", "channel")
+                        .queryParam("q", query)
+                        .queryParam("key", apiKey)
+                        .build())
                 .retrieve()
                 .body(SearchResponse.class);
 
@@ -153,7 +180,14 @@ public class YouTubeEventSubService {
      */
     public boolean isLive(String videoId) {
         VideoResponse response = restClient.get()
-                .uri("https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=" + videoId + "&key=" + apiKey)
+                .uri(uriBuilder -> uriBuilder
+                        .scheme("https")
+                        .host("www.googleapis.com")
+                        .path("/youtube/v3/videos")
+                        .queryParam("part", "liveStreamingDetails")
+                        .queryParam("id", videoId)
+                        .queryParam("key", apiKey)
+                        .build())
                 .retrieve()
                 .body(VideoResponse.class);
 

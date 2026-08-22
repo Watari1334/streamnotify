@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 
 import java.time.Instant;
 
@@ -24,7 +25,9 @@ import java.time.Instant;
 @RequiredArgsConstructor
 public class TwitchAuthService {
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient = RestClient.builder()
+            .requestFactory(new JdkClientHttpRequestFactory())
+            .build();
 
     @Value("${spring.security.oauth2.client.registration.twitch.client-id}")
     private String clientId;
