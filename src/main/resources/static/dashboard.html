@@ -126,7 +126,7 @@
         <form id="webhook-form">
             <div>
                 <label for="discordWebhookUrl">Discord Webhook URL</label>
-                <input type="url" id="discordWebhookUrl" required placeholder="https://discord.com/api/webhooks/...">
+                <input type="url" id="discordWebhookUrl" required autocomplete="off" placeholder="https://discord.com/api/webhooks/...">
             </div>
             <button type="submit">保存する</button>
             <div class="status-msg" id="webhook-status"></div>
@@ -136,6 +136,14 @@
 
 <script>
     let csrf = null;
+
+    // 画面に出す文字列は、必ずtextContentで設定する(innerHTMLはHTMLとして解釈されるため使わない)
+    function el(tag, className, text) {
+        const e = document.createElement(tag);
+        if (className) e.className = className;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
 
     async function getCsrf() {
         const res = await fetch('/api/csrf-token');
@@ -159,16 +167,16 @@
             return;
         }
         streamers.forEach(s => {
-            const card = document.createElement('div');
-            card.className = 'channel-card';
-            card.innerHTML = `
-      <div>
-        <div class="name">${s.channelName}</div>
-        <div class="meta">${s.platform} / ${s.platformChannelId}</div>
-      </div>
-      <button data-id="${s.streamerId}">監視をやめる</button>
-    `;
-            card.querySelector('button').addEventListener('click', () => deleteChannel(s.streamerId));
+            const card = el('div', 'channel-card');
+
+            const info = document.createElement('div');
+            info.appendChild(el('div', 'name', s.channelName));
+            info.appendChild(el('div', 'meta', `${s.platform} / ${s.platformChannelId}`));
+
+            const button = el('button', null, '監視をやめる');
+            button.addEventListener('click', () => deleteChannel(s.streamerId));
+
+            card.append(info, button);
             list.appendChild(card);
         });
     }
@@ -181,18 +189,25 @@
         loadChannels();
     }
 
-    function renderSearchResult(resultsEl, platform, thumbnailUrl, id, name, login) {
-        const card = document.createElement('div');
-        card.className = 'search-result-card';
-        card.innerHTML = `
-      <div class="name">
-        <img src="${thumbnailUrl}" alt="">
-        ${name}
-        <span class="id">(${id})</span>
-      </div>
-      <button>登録する</button>
-    `;
-        card.querySelector('button').addEventListener('click', () => registerChannel(platform, id, name, login));
+    function renderSearchResult(resultsEl, platform, thumbnailUrl, id, name) {
+        const card = el('div', 'search-result-card');
+
+        const nameBox = el('div', 'name');
+        // サムネイルは、httpsで始まるURLだけ画像として使う
+        if (typeof thumbnailUrl === 'string' && thumbnailUrl.startsWith('https://')) {
+            const img = document.createElement('img');
+            img.src = thumbnailUrl;
+            img.alt = '';
+            nameBox.appendChild(img);
+        }
+        nameBox.appendChild(document.createTextNode(name));
+        nameBox.appendChild(el('span', 'id', `(${id})`));
+
+        const button = el('button', null, '登録する');
+        // 登録のリクエストには、プラットフォームとIDだけを送る(名前などはサーバーが検索時に覚えた値を使う)
+        button.addEventListener('click', () => registerChannel(platform, id));
+
+        card.append(nameBox, button);
         resultsEl.appendChild(card);
     }
 
@@ -214,7 +229,7 @@
         }
 
         results.forEach(r => {
-            renderSearchResult(resultsEl, 'twitch', r.thumbnail_url, r.id, r.display_name, r.broadcaster_login);
+            renderSearchResult(resultsEl, 'twitch', r.thumbnail_url, r.id, r.display_name);
         });
     });
 
@@ -236,18 +251,18 @@
         }
 
         results.forEach(r => {
-            renderSearchResult(resultsEl, 'youtube', r.thumbnailUrl, r.channelId, r.channelTitle, r.channelId);
+            renderSearchResult(resultsEl, 'youtube', r.thumbnailUrl, r.channelId, r.channelTitle);
         });
     });
 
-    async function registerChannel(platform, platformChannelId, channelName, channelLogin) {
+    async function registerChannel(platform, platformChannelId) {
         const statusEl = document.getElementById('channel-status');
         statusEl.textContent = '';
 
         const res = await fetch('/streamers/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', [csrf.headerName]: csrf.token },
-            body: JSON.stringify({ platform, platformChannelId, channelName, channelLogin })
+            body: JSON.stringify({ platform, platformChannelId })
         });
 
         if (res.ok) {
@@ -273,11 +288,14 @@
         }
     }
 
-    async function loadDestination() {
+    // 登録済みの通知先を、トークンを伏せた形で表示する(秘密のURLそのものは画面に出さない)
+    async function loadDestination(prefix = '') {
         const res = await fetch('/notifications/destinations');
         const data = await res.json();
-        if (data.discordWebhookUrl) {
-            document.getElementById('discordWebhookUrl').value = data.discordWebhookUrl;
+        if (data.maskedWebhookUrl) {
+            const statusEl = document.getElementById('webhook-status');
+            statusEl.textContent = `${prefix}登録済み: ${data.maskedWebhookUrl}`;
+            statusEl.className = 'status-msg ok';
         }
     }
 
@@ -294,10 +312,20 @@
         });
 
         if (res.ok) {
-            statusEl.textContent = '保存しました';
-            statusEl.className = 'status-msg ok';
+            // 保存したURLが入力欄に残らないよう、空に戻してから、伏せた形で表示し直す
+            document.getElementById('discordWebhookUrl').value = '';
+            await loadDestination('保存しました。');
         } else {
-            statusEl.textContent = '保存に失敗しました';
+            let message = '保存に失敗しました';
+            try {
+                const errorJson = await res.json();
+                if (errorJson.message) {
+                    message = errorJson.message;
+                }
+            } catch (e) {
+                // JSONでなければ、デフォルトのメッセージのまま
+            }
+            statusEl.textContent = message;
             statusEl.className = 'status-msg err';
         }
     });

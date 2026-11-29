@@ -2,6 +2,8 @@ package com.shin.streamnotify.config;
 
 import com.shin.streamnotify.streamer.ChannelLimitExceededException;
 import com.shin.streamnotify.streamer.SearchLimitExceededException;
+import com.shin.streamnotify.streamer.ChannelNotSearchedException;
+import com.shin.streamnotify.notification.InvalidWebhookUrlException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -39,6 +41,32 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleSearchLimitExceeded(SearchLimitExceededException e) {
         return ResponseEntity
                 .status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /**
+     * InvalidWebhookUrlExceptionを、400 Bad Requestとメッセージ入りのJSONに変換する。
+     *
+     * @param e スローされた例外
+     * @return エラーメッセージを含むレスポンス
+     */
+    @ExceptionHandler(InvalidWebhookUrlException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidWebhookUrl(InvalidWebhookUrlException e) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /**
+     * ChannelNotSearchedExceptionを、400 Bad Requestとメッセージ入りのJSONに変換する。
+     *
+     * @param e スローされた例外
+     * @return エラーメッセージを含むレスポンス
+     */
+    @ExceptionHandler(ChannelNotSearchedException.class)
+    public ResponseEntity<Map<String, String>> handleChannelNotSearched(ChannelNotSearchedException e) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("message", e.getMessage()));
     }
 }

@@ -32,6 +32,7 @@ public class StreamerController {
     private final RegistrationRepository registrationRepository;
     private final TwitchEventSubService twitchEventSubService;
     private final YouTubeEventSubService youTubeEventSubService;
+    private final SearchResultStore searchResultStore;
     private final RateLimitService rateLimitService;
 
     private static final long YOUTUBE_SEARCH_LIMIT_PER_DAY = 20;
@@ -39,13 +40,16 @@ public class StreamerController {
     /**
      * ログイン中のユーザーが配信者を登録する。
      * 1ユーザーあたり最大20件まで登録できる。
+     * 登録できるのは、そのユーザー自身が検索した結果に含まれるチャンネルだけで、
+     * チャンネル名とログイン名は、クライアントの値ではなく検索時にサーバーが覚えた値を使う。
      * 初めて登録される配信者(誰も登録していない配信者)の場合のみ、
      * TwitchEventSubまたはYouTube PubSubHubbubへの購読を開始する。
      *
      * @param oidcUser 認証済みユーザー情報
-     * @param request 登録する配信者の情報(プラットフォーム、チャンネルIDなど)
+     * @param request 登録する配信者の情報(プラットフォーム、チャンネルID)
      * @return 登録結果のメッセージ
      * @throws ChannelLimitExceededException 登録数が20件を超える場合
+     * @throws ChannelNotSearchedException 検索結果に含まれていない(または期限切れの)チャンネルの場合
      */
     @Transactional
     @PostMapping("/streamers/register")
@@ -60,10 +64,15 @@ public class StreamerController {
             throw new ChannelLimitExceededException("登録できるチャンネルは、最大20件までです");
         }
 
+        SearchResultStore.ChannelInfo channelInfo = searchResultStore
+                .find(currentUser.getUserId(), request.platform(), request.platformChannelId())
+                .orElseThrow(() -> new ChannelNotSearchedException(
+                        "検索結果に含まれていないチャンネルは登録できません。もう一度検索してください"));
+
         Optional<Streamer> existingStreamer = streamerRepository
                 .findByPlatformAndPlatformChannelId(request.platform(), request.platformChannelId());
 
-        Streamer streamer = existingStreamer.orElseGet(() -> registerNewStreamerAndSubscribe(request));
+        Streamer streamer = existingStreamer.orElseGet(() -> registerNewStreamerAndSubscribe(request, channelInfo));
 
         Registration registration = new Registration(currentUser, streamer);
         registrationRepository.save(registration);
@@ -74,13 +83,15 @@ public class StreamerController {
     /**
      * 新しいStreamerレコードを作成し、プラットフォームに応じた配信検知の購読を開始する。
      * 既に誰かが登録済みの配信者に対しては呼ばれない(registerStreamerで判定済み)。
+     * 名前とログイン名は、クライアントの値ではなく、検索時に覚えた値を使う。
      *
      * @param request 登録する配信者の情報
+     * @param channelInfo 検索時にサーバーが覚えた、チャンネル名とログイン名
      * @return 作成されたStreamerエンティティ
      */
-    private Streamer registerNewStreamerAndSubscribe(StreamerRegistrationRequest request) {
+    private Streamer registerNewStreamerAndSubscribe(StreamerRegistrationRequest request, SearchResultStore.ChannelInfo channelInfo) {
         Streamer streamer = streamerRepository.save(
-                new Streamer(request.platform(), request.platformChannelId(), request.channelName(), request.channelLogin())
+                new Streamer(request.platform(), request.platformChannelId(), channelInfo.channelName(), channelInfo.channelLogin())
         );
 
         if ("twitch".equals(request.platform())) {
@@ -119,13 +130,25 @@ public class StreamerController {
 
     /**
      * Twitchのチャンネルをキーワードで検索する。
+     * 返した結果は、登録時に突き合わせるため、このユーザー用に覚えておく。
+     * 検索メソッド自体はキャッシュされて呼ばれないことがあるため、覚える処理はここで行う。
      *
+     * @param oidcUser 認証済みユーザー情報
      * @param query 検索キーワード
      * @return 検索結果一覧
      */
     @GetMapping("/streamers/search/twitch")
-    public List<ChannelSearchResult> searchStreamers(@RequestParam String query) {
-        return twitchEventSubService.searchChannels(query);
+    public List<ChannelSearchResult> searchStreamers(
+            @AuthenticationPrincipal OidcUser oidcUser,
+            @RequestParam String query
+    ) {
+        User currentUser = currentUserResolver.resolve(oidcUser);
+
+        List<ChannelSearchResult> results = twitchEventSubService.searchChannels(query);
+        results.forEach(r -> searchResultStore.remember(
+                currentUser.getUserId(), "twitch", r.id(), r.display_name(), r.broadcaster_login()));
+
+        return results;
     }
 
     /**
@@ -150,7 +173,11 @@ public class StreamerController {
             throw new SearchLimitExceededException("YouTube検索の1日の上限(20回)に達しました。24時間後に再度お試しください");
         }
 
-        return youTubeEventSubService.searchChannels(query);
+        List<YouTubeEventSubService.ChannelSearchResult> results = youTubeEventSubService.searchChannels(query);
+        results.forEach(r -> searchResultStore.remember(
+                currentUser.getUserId(), "youtube", r.channelId(), r.channelTitle(), r.channelId()));
+
+        return results;
     }
 
     /**
