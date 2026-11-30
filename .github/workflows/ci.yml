@@ -42,6 +42,7 @@ jobs:
           DB_URL: jdbc:postgresql://localhost:5432/streamnotify
           DB_USERNAME: streamnotify
           DB_PASSWORD: streamnotify
+          REDIS_NODES: localhost:6379
           TWITCH_CLIENT_ID: dummy
           TWITCH_CLIENT_SECRET: dummy
           TWITCH_EVENTSUB_SECRET: dummy
