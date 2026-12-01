@@ -31,35 +31,35 @@ AWS上に独自ドメインとHTTPSで公開して動作を確認しました。
 
 ```mermaid
 flowchart TD
-    subgraph VPC["VPC(2つのAZ)"]
-        subgraph Public["パブリックサブネット"]
-            ALB[Application Load Balancer]
-            NAT[NAT Gateway]
-            Bastion[踏み台 EC2]
-        end
-        subgraph Private["プライベートサブネット"]
-            Web01[EC2 web01]
-            Web02[EC2 web02]
-            RDS[(RDS PostgreSQL)]
-            Cache[(ElastiCache Valkey)]
-        end
+  subgraph VPC["VPC(2つのAZ)"]
+    subgraph Public["パブリックサブネット"]
+      ALB[Application Load Balancer]
+      NAT[NAT Gateway]
+      Bastion[踏み台 EC2]
     end
+    subgraph Private["プライベートサブネット"]
+      Web01[EC2 web01]
+      Web02[EC2 web02]
+      RDS[(RDS PostgreSQL)]
+      Cache[(ElastiCache Valkey)]
+    end
+  end
 
-    User[ユーザー] -->|HTTPS| ALB
-    Twitch[Twitch EventSub] -.配信開始通知.-> ALB
-    YouTube[YouTube PubSubHubbub] -.配信開始通知.-> ALB
+  User[ユーザー] -->|HTTPS| ALB
+  Twitch[Twitch EventSub] -.配信開始通知.-> ALB
+  YouTube[YouTube PubSubHubbub] -.配信開始通知.-> ALB
 
-    ALB --> Web01
-    ALB --> Web02
-    Web01 --> RDS
-    Web02 --> RDS
-    Web01 --> Cache
-    Web02 --> Cache
-    Web01 --> NAT
-    Web02 --> NAT
-    Bastion -.SSH.-> Web01
-    Bastion -.SSH.-> Web02
-    NAT --> External[Twitch API / YouTube API / Discord Webhook]
+  ALB --> Web01
+  ALB --> Web02
+  Web01 --> RDS
+  Web02 --> RDS
+  Web01 --> Cache
+  Web02 --> Cache
+  Web01 --> NAT
+  Web02 --> NAT
+  Bastion -.SSH.-> Web01
+  Bastion -.SSH.-> Web02
+  NAT --> External[Twitch API / YouTube API / Discord Webhook]
 ```
 
 - **VPC構成**: パブリック/プライベートサブネットを2つのAZに分離。ALB・NATゲートウェイ・踏み台のみパブリックに置き、Webサーバー(EC2)・RDS・ElastiCacheはプライベートサブネットに配置。外部APIへの通信はNATゲートウェイ経由
@@ -70,11 +70,11 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    Web[EC2 web01 / web02] -->|CloudWatch Agent: メモリ・ディスク| CW[CloudWatch]
-    ALB[ALB] -->|5xxエラー数| CW
-    RDS[(RDS)] -->|CPU・空き容量| CW
-    CW -->|アラーム7個| SNS[SNS]
-    SNS --> Mail[メール通知]
+  Web[EC2 web01 / web02] -->|CloudWatch Agent: メモリ・ディスク| CW[CloudWatch]
+  ALB[ALB] -->|5xxエラー数| CW
+  RDS[(RDS)] -->|CPU・空き容量| CW
+  CW -->|アラーム7個| SNS[SNS]
+  SNS --> Mail[メール通知]
 ```
 
 - CloudWatch Agentで、EC2のメモリとディスクの使用率を取得(EC2の標準メトリクスには含まれないため)
@@ -130,7 +130,12 @@ YouTube Data APIには配信開始を直接通知する仕組みがないため�
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Googleのログイン用OAuthクライアントの認証情報 |
 | `YOUTUBE_API_KEY` | YouTube Data API v3のAPIキー |
 | `YOUTUBE_EVENTSUB_SECRET` | PubSubHubbubの署名検証に使う秘密の文字列(自分で決める) |
-| `LOG_PATH` | ログファイルの出力先フォルダ |
+| `LOG_PATH` | ログファイルの出力先フォルダ(省略時は `/var/log/streamnotify`) |
+| `TWITCH_REDIRECT_URI` | Twitchのログイン後に戻るURL(省略時は `application.properties` の値)。Twitch Developer Consoleに登録したURLと一致させる |
+| `TWITCH_CALLBACK_URL` | TwitchのEventSubが通知を送るURL(省略時は `application.properties` の値) |
+| `YOUTUBE_CALLBACK_URL` | YouTubeのPubSubHubbubが通知を送るURL(省略時は `application.properties` の値) |
+
+下の例は、必須の項目だけを並べています。最後の3つ(`TWITCH_REDIRECT_URI`、`TWITCH_CALLBACK_URL`、`YOUTUBE_CALLBACK_URL`)は、公開するドメインを変える場合にだけ設定します。
 
 ```
 DB_URL=jdbc:postgresql://localhost:5432/streamnotify
@@ -156,7 +161,7 @@ java -jar target/streamnotify-0.0.1-SNAPSHOT.jar
 
 Windowsでは `./mvnw` の代わりに `.\mvnw.cmd` を使います。起動前に、上の環境変数を設定してください。
 
-TwitchのEventSubとYouTubeのPubSubHubbubは、インターネットから届く公開HTTPSのURLに通知を送ります。受け取るURLは、`application.properties` の `twitch.eventsub.callback-url` と `youtube.eventsub.callback-url` で指定します。手元のPCでは、公開URLがないため、配信開始の通知は受け取れません。
+TwitchのEventSubとYouTubeのPubSubHubbubは、インターネットから届く公開HTTPSのURLに通知を送ります。受け取るURLは、環境変数の `TWITCH_CALLBACK_URL` と `YOUTUBE_CALLBACK_URL` で指定します。手元のPCでは、公開URLがないため、配信開始の通知は受け取れません。
 
 ### テストとCI
 

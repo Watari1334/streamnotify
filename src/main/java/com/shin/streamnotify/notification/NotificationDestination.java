@@ -10,8 +10,8 @@ import java.time.LocalDateTime;
 
 /**
  * ユーザーごとの通知先を表すエンティティ。
- * 現状はDiscord Webhookのみに対応するが、notificationTypeフィールドで
- * 将来的に他の通知先(Slack等)への拡張を見込んだ設計になっている。
+ * 現状はDiscord Webhookのみに対応する。notificationTypeは、他の通知先(Slack等)を
+ * 追加する場合の区別用に用意しているが、現時点では、通知先の種類による処理の分岐は実装していない。
  * 1ユーザーにつき1件のみ登録できる想定。
  */
 @Entity
