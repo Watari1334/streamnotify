@@ -19,6 +19,8 @@
 
 - ユーザー起因の一般的なエラー(見つからない、権限がないなど)は `IllegalStateException` + 具体的な日本語メッセージ
 - クライアント(フロントエンド)に、エラーの具体的な理由をJSONで返す必要がある場合は、専用の例外クラス(例: `ChannelLimitExceededException`)を作成し、`@RestControllerAdvice` + `@ExceptionHandler` で捕捉して、明示的にレスポンスを組み立てる(`spring.web.error.include-message=always`のような、グローバル設定での対応は避ける。予期しない例外の詳細が外部に漏れるリスクがあるため)
+- 専用の例外クラスは、その機能のパッケージに置く(`streamer`: `ChannelLimitExceededException`, `SearchLimitExceededException`, `ChannelNotSearchedException` / `notification`: `InvalidWebhookUrlException`)。ハンドラは `config` の `GlobalExceptionHandler` にまとめる
+- ステータスコードは、入力の不備や条件違反は400、回数制限は429とする
 - エラーメッセージは「〜が見つかりません」「〜は最大20件までです」のように統一する
 
 ## マルチプラットフォーム対応の方針
@@ -33,10 +35,29 @@
   - Twitch検索: 5分(ライブ状況の鮮度を優先)
   - YouTube検索: 24時間(クォータが厳しく、チャンネル基本情報は頻繁に変わらないため)
 - キャッシュのシリアライズは、型を固定した `JacksonJsonRedisSerializer` を使う(型情報をJSONに埋め込む `enableUnsafeDefaultTyping` は、デシリアライズ脆弱性のリスクがあるため使用しない)
+- 登録時の突き合わせ用に、検索結果をユーザーごとに保持する(`SearchResultStore`)。これは検索結果のキャッシュとは別の仕組みで、Redisに30分間保持する。キーにユーザーIDを含め、他のユーザーの検索結果では登録できないようにする。サーバーが複数台でも共有できるよう、サーバーのメモリではなくRedisに置く
+
+## セキュリティ方針
+
+- クライアントから受け取った値は信用しない。チャンネル名やログイン名のように、サーバーが取得できる値は、クライアントが送った値ではなく、サーバー側が持っている値を使う(登録時は、検索時に保持した値を使う)
+- サーバーが利用者の入力したURLへリクエストを送る場合は、宛先を許可リストで検証する(`DiscordWebhookUrlValidator`)。保存時と送信の直前の両方で検証し、検証に使ったURIをそのまま送信に使う。ホスト名の文字列比較ではなく、URLを解析してホスト名を取り出して比較する
+- 外部への通信には、接続と読み取りのタイムアウトを設定し、リダイレクトは追わない
+- 複数の宛先へ通知する処理は、1件の失敗で残りを止めない。失敗はログに残し(例外クラス名のみ)、次の宛先へ進む
+- 秘密情報(Webhook URL、APIキー、トークン、シークレット)は、ログに出さない。画面に返すときは、トークン部分を伏せる
+- 画面に出す文字列は `textContent` で設定し、`innerHTML` には入れない。`innerHTML` を使ってよいのは、固定の文字列だけとする
+- 外部からの通知(Webhook)は、署名を検証してから処理する
+
+## 設定方針
+
+- 設定値は環境変数から読み、`application.properties` には `${...}` で書く。環境ごとの値や秘密情報を、リポジトリに固定で書かない
+- 環境変数を追加したら、README の一覧と、CIの設定(`.github/workflows/ci.yml`)の両方に追加する。CIにはダミー値を渡す
 
 ## テスト方針
 
-- `@DataJpaTest` + `@AutoConfigureTestDatabase(replace = Replace.NONE)`: リポジトリ層(実際のJPA/SQLの検証)。ただしAWS RDSへの直接接続が前提のため、ローカル環境からは`@Disabled`でスキップする運用とする
+- `@DataJpaTest` + `@AutoConfigureTestDatabase(replace = Replace.NONE)`: リポジトリ層(実際のJPA/SQLの検証)。実際のPostgreSQLに接続して検証する。CI(GitHub Actions)では、PostgreSQL 16をサービスコンテナとして起動して実行する。ローカルで実行するには、PostgreSQLの用意が必要
+- アプリ全体を起動するテスト(`StreamnotifyApplicationTests`)も、同じくPostgreSQLと環境変数が必要
 - `@ExtendWith(MockitoExtension.class)` + `@Mock`/`@InjectMocks`: Controller/Service層(外部依存を排除したロジック検証)
-- 優先してテストする対象: 分岐のあるロジック、セキュリティに関わる処理(他人のデータを操作できないか等)、外部API呼び出しの有無
+- 優先してテストする対象: 分岐のあるロジック、セキュリティに関わる処理(他人のデータを操作できないか、不正な入力を拒否できるか等)、外部API呼び出しの有無
+- セキュリティに関わる検証は、拒否されるべき入力(ホスト名の偽装、内部アドレスなど)を、テストケースに含める
 - 優先度を下げる対象: 単純なgetter/setter、Spring Data JPAの自動実装メソッド自体
+- CIは、mainへのpushとプルリクエストのたびに `./mvnw test` を実行する
